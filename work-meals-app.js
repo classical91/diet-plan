@@ -107,7 +107,8 @@ function row(sel,attr,name,inner,slot,rm){return`<div class='food ${sel}' ${attr
 function food(day,slot,name){let id=slot+'|'+slug(name);return row(day.checked[id]?'done':'',`data-check='${id}'`,esc(name),'',slot,`data-remove='${slot}' data-name='${esc(name)}'`)}
 // A dinner is picked one at a time, so its row is a radio rather than a tick box, and the
 // dinner in play shows its own options inline.
-function dinnerRow(d,m){let on=d.pick===m.id,chips=on?((m.meats||[]).length?m.meats.map(x=>`<button class='chip ${d.meat===x?'on':''}' data-meat='${x}'>${cap(x)}</button>`):(m.sides||[]).map(x=>`<button class='chip ${hasSide(d,x)?'on':''}' data-side='${x}'>${cap(x)}</button>`)):[];return row('pick'+(on?' sel':''),`data-dinner='${m.id}'`,m.icon+' '+esc(m.name),chips.length?`<div class='chips'>${chips.join('')}</div>`:'','night',`data-remove-dinner='${m.id}'`)}
+// Every part of a dinner can arrive from another device through sync, so all of it is escaped.
+function dinnerRow(d,m){let on=d.pick===m.id,id=esc(m.id),chips=on?((m.meats||[]).length?m.meats.map(x=>`<button class='chip ${d.meat===x?'on':''}' data-meat='${esc(x)}'>${esc(cap(x))}</button>`):(m.sides||[]).map(x=>`<button class='chip ${hasSide(d,x)?'on':''}' data-side='${esc(x)}'>${esc(cap(x))}</button>`)):[];return row('pick'+(on?' sel':''),`data-dinner='${id}'`,esc(m.icon)+' '+esc(m.name),chips.length?`<div class='chips'>${chips.join('')}</div>`:'','night',`data-remove-dinner='${id}'`)}
 function editBar(slot,what){return editing[slot]?`<div class='editrow'><input data-add='${slot}' placeholder='Add ${what}, then press Enter'><button class='chip' data-reset='${slot}'>Reset to defaults</button></div>`:''}
 function editChip(slot){return`<div class='chips mode'><button class='chip edit ${editing[slot]?'on':''}' data-edit='${slot}'>${editing[slot]?'Done editing':'Edit list'}</button><button class='chip' data-hide='${slot}'>Hide this meal</button></div>`}
 function renderSlots(){let d=day();$('#slots').innerHTML=(SLOTS.every(s=>d.states[s[0]]==='skip')?"<p class=note>Every meal is hidden for this day — use the grid above to bring one back.</p>":'')+SLOTS.map(s=>{let slot=s[0],body='';if(hiddenNow(d,slot))return'';let lo=(d.leftovers||{})[slot],loBox=lo?`<div class='box leftover'><b>♻️ Leftovers — ${esc(lo)}</b><div class='note'>From the batch cooked the night before. <button class='chip' data-drop='${slot}'>Remove</button></div></div>`:'';if(slot==='night'){let dn=d.dinner,sm=summary(dn),sides=plate(dn),status=dn.type==='out'?'Ordering out tonight.':dn.type==='full'?'Already full — no dinner needed.':dn.from?'♻️ <b>'+esc(dn.name)+'</b> again — leftovers from '+dayName(dn.from)+'.':sm?'<b>Tonight: '+esc(sm[0])+'</b>'+(sides?' · '+esc(sides):''):'Nothing picked yet — tap one of your dinners below.';body=`<div class='box' id='balance'>${status}</div>`+(st.dinners.length?st.dinners.map(m=>dinnerRow(dn,m)).join(''):'<p class=note>Your dinner list is empty — tap <b>Edit list</b> to add one.</p>')+`<div class='actions mt'><button class='btn' data-act='surprise'>Surprise me</button><button class='btn' data-act='carry'>Carry over to tomorrow</button><button class='btn' data-act='out'>Order out</button><button class='btn' data-act='full'>Already full</button><button class='btn' data-act='clear'>Clear</button></div>`+(dmsg?`<p class='msg'>${esc(dmsg)}</p>`:'')}else{let list=st.foodLists[slot]||[],ai=((d.ai||{})[slot]||[]).filter(Boolean);body=(list.length?list.map(x=>food(d,slot,x)).join(''):'<p class=note>Your list is empty — tap <b>Edit list</b> to add something.</p>')+(ai.length?"<div class=label>AI ideas</div>"+ai.map(x=>food(d,slot,x)).join(''):'')}return`<section class='slot ${slot}'><h3>${s[1]} ${s[2]}</h3><p class=note>${s[3]}</p>${loBox}${body}${editBar(slot,slot==='night'?'a dinner':'a food')}${editChip(slot)}</section>`}).join('')}
@@ -129,15 +130,53 @@ listKeys($('#slots'));
 function genUi(){$('#batch').value=st.gen.batch;$('#lunchLeft').checked=!!st.gen.lunch}
 $('#genOpts').onchange=e=>{let t=e.target;if(t.id==='lunchLeft')st.gen.lunch=t.checked;else if(t.id&&st.gen[t.id]!==undefined)st.gen[t.id]=t.value;save();genUi()};genUi();
 $('#fill').onclick=()=>build(false);$('#replace').onclick=()=>build(true);$('#planWeek').onclick=()=>build(false,true);$('#resetDay').onclick=()=>{st.days[st.selectedDay]=fresh();render()};$('#resetWeek').onclick=()=>{if(!confirm('Clear every meal for the whole week? Your saved food lists stay.'))return;DAYS.forEach(([id])=>st.days[id]=fresh());$('#msg').textContent='';$('#planWeekMsg').textContent='Week reset.';render()};render();
-const SYNC_KEY='work-meals:sync-code',syncCodeEl=$('#syncCode'),syncStatusEl=$('#syncStatus'),syncForgetEl=$('#syncForget');let syncCode='',syncRevision=0,syncTimer=null,syncApplying=false;
-function syncStatus(message){syncStatusEl.textContent=message;syncForgetEl.hidden=!syncCode}
-function applyRemote(plan,revision){syncApplying=true;try{localStorage.setItem(KEY,JSON.stringify(plan));sessionStorage.setItem('work-meals:sync-loaded',syncCode+'|'+revision);location.reload()}catch(e){syncApplying=false;syncStatus('Synced plan downloaded, but local storage is unavailable.')}}
+const SYNC_KEY='work-meals:sync-code',SYNC_BASE='work-meals:sync-base',SYNC_DIRTY='work-meals:sync-dirty',syncCodeEl=$('#syncCode'),syncStatusEl=$('#syncStatus'),syncForgetEl=$('#syncForget'),syncChoicesEl=$('#syncChoices');
+let syncCode='',syncRevision=0,syncTimer=null,syncApplying=false,syncBusy=false,syncAgain=false,syncConflict=null;
+// What this device knows about the synced copy lives in localStorage, so a closed tab or a
+// lost connection cannot lose it: the revision its plan last matched (base), and whether the
+// plan has changed here since (dirty). A remote plan only replaces a local one with no changes
+// of its own; when both sides changed, the reader chooses.
+const keep={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},drop:k=>{try{localStorage.removeItem(k)}catch(e){}}};
+function baseRevision(){let v=keep.get(SYNC_BASE)||'',i=v.lastIndexOf('|');return i>0&&v.slice(0,i)===syncCode?Number(v.slice(i+1)):null}
+function markSynced(revision){syncRevision=revision;keep.set(SYNC_BASE,syncCode+'|'+revision)}
+const dirty=()=>!!syncCode&&keep.get(SYNC_DIRTY)===syncCode;
+function syncStatus(message){syncStatusEl.textContent=message;syncForgetEl.hidden=!syncCode;syncChoicesEl.hidden=!syncConflict}
+function conflict(data){syncConflict=data;syncStatus('This device has changes that never synced, and another device changed the plan too. Choose which copy to keep — nothing is overwritten until you do.')}
+function applyRemote(plan,revision){syncApplying=true;try{localStorage.setItem(KEY,JSON.stringify(plan));markSynced(revision);keep.drop(SYNC_DIRTY);location.reload()}catch(e){syncApplying=false;syncStatus('Synced plan downloaded, but local storage is unavailable.')}}
 async function syncRequest(method,body){return fetch('/api/dinner-plan',{method,headers:{'content-type':'application/json','x-sync-code':syncCode},body:body?JSON.stringify(body):undefined})}
-async function connectSync(code){code=String(code||'').trim();if(!/^[A-Za-z0-9_-]{20,128}$/.test(code)){syncStatus('Use a private code at least 20 characters long (letters, numbers, _ or -).');return}syncCode=code;syncCodeEl.value=code;try{localStorage.setItem(SYNC_KEY,code)}catch(e){}syncStatus('Checking for a synced plan…');try{let r=await syncRequest('GET');if(r.status===404){r=await syncRequest('PUT',{plan:st,revision:0});if(!r.ok)throw new Error((await r.json()).error||'Initial sync failed.');let data=await r.json();syncRevision=data.revision;sessionStorage.setItem('work-meals:sync-loaded',syncCode+'|'+syncRevision);syncStatus('Synced. This device’s existing plan was imported safely.');return}if(!r.ok)throw new Error((await r.json()).error||'Could not connect sync.');let data=await r.json();syncRevision=data.revision;if(sessionStorage.getItem('work-meals:sync-loaded')===syncCode+'|'+syncRevision){syncStatus('Synced across devices.');return}syncStatus('Synced. Loading the latest plan…');applyRemote(data.plan,data.revision)}catch(e){syncStatus((e&&e.message)||'Offline. Your local plan is still safe on this device.')}}
-async function pushSync(){if(!syncCode||syncApplying)return;syncStatus('Syncing…');try{let r=await syncRequest('PUT',{plan:st,revision:syncRevision});if(r.status===409){let latest=await syncRequest('GET'),data=await latest.json();syncRevision=data.revision;syncStatus('Another device had a newer plan. Loading it…');applyRemote(data.plan,data.revision);return}if(!r.ok)throw new Error((await r.json()).error||'Sync failed.');let data=await r.json();syncRevision=data.revision;sessionStorage.setItem('work-meals:sync-loaded',syncCode+'|'+syncRevision);syncStatus('Synced across devices.')}catch(e){syncStatus('Offline. Changes are cached here and will sync after reconnecting.')}}
-queueSync=()=>{if(!syncCode||syncApplying)return;clearTimeout(syncTimer);syncTimer=setTimeout(pushSync,700)};
-$('#syncConnect').onclick=()=>connectSync(syncCodeEl.value);syncForgetEl.onclick=()=>{syncCode='';syncRevision=0;syncCodeEl.value='';try{localStorage.removeItem(SYNC_KEY)}catch(e){}syncStatus('Sync disconnected on this device. Your local plan remains available.')};
-try{let storedCode=localStorage.getItem(SYNC_KEY)||'';if(storedCode)connectSync(storedCode)}catch(e){}
+async function connectSync(code){code=String(code||'').trim();
+if(!/^[A-Za-z0-9_-]{20,128}$/.test(code)){syncStatus('Use a private code at least 20 characters long (letters, numbers, _ or -).');return}
+syncCode=code;syncConflict=null;syncRevision=baseRevision()||0;syncCodeEl.value=code;keep.set(SYNC_KEY,code);syncStatus('Checking for a synced plan…');
+try{let r=await syncRequest('GET');
+if(r.status===404){r=await syncRequest('PUT',{plan:st,revision:0});if(!r.ok)throw new Error((await r.json()).error||'Initial sync failed.');markSynced((await r.json()).revision);keep.drop(SYNC_DIRTY);syncStatus('Synced. This device’s existing plan was imported safely.');return}
+if(!r.ok)throw new Error((await r.json()).error||'Could not connect sync.');
+let data=await r.json();
+// The synced copy has not moved since this device last matched it, so anything changed here
+// since is the newer plan: it goes up rather than being replaced.
+if(baseRevision()===data.revision){syncRevision=data.revision;if(dirty())return pushSync();return syncStatus('Synced across devices.')}
+if(dirty())return conflict(data);
+syncStatus('Synced. Loading the latest plan…');applyRemote(data.plan,data.revision)}catch(e){syncStatus((e&&e.message)||'Offline. Your local plan is still safe on this device.')}}
+async function pushSync(){if(!syncCode||syncApplying||syncConflict)return;if(syncBusy){syncAgain=true;return}
+syncBusy=true;syncAgain=false;syncStatus('Syncing…');let sent=JSON.stringify(st);
+try{let r=await syncRequest('PUT',{plan:st,revision:syncRevision});
+if(r.status===409){let latest=await syncRequest('GET');if(!latest.ok)throw new Error('Sync failed.');return conflict(await latest.json())}
+if(!r.ok)throw new Error((await r.json()).error||'Sync failed.');
+markSynced((await r.json()).revision);
+if(JSON.stringify(st)===sent)keep.drop(SYNC_DIRTY);else syncAgain=true;
+syncStatus('Synced across devices.')}catch(e){syncStatus('Offline. Changes are kept on this device and will sync when it reconnects.')}
+finally{syncBusy=false;if(syncAgain&&!syncConflict)queueSync()}}
+queueSync=()=>{if(!syncCode||syncApplying)return;keep.set(SYNC_DIRTY,syncCode);if(syncConflict)return;clearTimeout(syncTimer);syncTimer=setTimeout(pushSync,700)};
+
+$('#syncConnect').onclick=()=>connectSync(syncCodeEl.value);
+$('#syncKeepLocal').onclick=()=>{if(!syncConflict)return;syncRevision=syncConflict.revision;syncConflict=null;pushSync()};
+$('#syncUseRemote').onclick=()=>{if(!syncConflict)return;let c=syncConflict;syncConflict=null;applyRemote(c.plan,c.revision)};
+syncForgetEl.onclick=()=>{clearTimeout(syncTimer);syncCode='';syncRevision=0;syncConflict=null;syncCodeEl.value='';
+keep.drop(SYNC_KEY);keep.drop(SYNC_BASE);keep.drop(SYNC_DIRTY);syncStatus('Sync disconnected on this device. Your local plan remains available.')};
+// Changes made while offline go up as soon as the connection is back.
+try{addEventListener('online',()=>{if(dirty())queueSync()})}catch(e){}
+
+try{let storedCode=localStorage.getItem(SYNC_KEY)||'';
+if(storedCode)connectSync(storedCode)}catch(e){}
 const MODEL='claude-opus-4-8',aiKeyEl=$('#aiKey');let proxy=false;try{aiKeyEl.value=localStorage.getItem(AIKEY)||''}catch(e){}
 function aiKey(){let k=aiKeyEl.value.trim();if(k){try{localStorage.setItem(AIKEY,k)}catch(e){}keyUi()}return k}
 function stored(){try{return!!localStorage.getItem(AIKEY)}catch(e){return false}}

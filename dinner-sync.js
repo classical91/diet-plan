@@ -56,9 +56,12 @@ export function createDinnerSync({ databaseUrl = process.env.DATABASE_URL, pool:
   if (!databaseUrl && !suppliedPool) return { configured: false };
   const pool = suppliedPool || new Pool({ connectionString: databaseUrl, ssl: databaseUrl.includes("localhost") ? false : { rejectUnauthorized: false } });
   let ready;
+  // A failed attempt is forgotten so the next request tries again: a database that was
+  // briefly unreachable must not leave sync broken until the server restarts.
   const ensure = () => ready ||= pool.query(`CREATE TABLE IF NOT EXISTS ${table} (
     identity_hash TEXT PRIMARY KEY, plan JSONB NOT NULL, revision BIGINT NOT NULL DEFAULT 1,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
+    .catch((error) => { ready = undefined; throw error; });
   return {
     configured: true,
     async close() { if (!suppliedPool) await pool.end(); },

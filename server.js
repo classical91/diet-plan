@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDinnerSync } from "./dinner-sync.js";
 import { dailyMealPlan } from "./daily-meal-plan.js";
+import { aiPayload, clientAddress, createAiLimiter, sameOrigin } from "./ai-guard.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,12 +25,31 @@ const mimeTypes = {
   ".woff2": "font/woff2",
 };
 
+// Only the site's own pages and assets are served. The same folder holds the
+// server's code, its tests, migrations and dependencies, and git metadata, and
+// none of that is for the browser. meal-day.js and supplement-plan.js stay
+// public: the calendar, checkmarks and supplements pages import them.
+const PRIVATE_DIRS = new Set(["node_modules", "migrations", "scripts", "test"]);
+const PRIVATE_FILES = new Set(["server.js", "dinner-sync.js", "daily-meal-plan.js", "ai-guard.js", "package.json", "package-lock.json"]);
+
+function isPublic(relativePath) {
+  const parts = relativePath.split("/");
+  if (parts.some((part) => !part || part.startsWith(".") || PRIVATE_DIRS.has(part))) return false;
+  if (PRIVATE_FILES.has(parts[parts.length - 1])) return false;
+  return Object.hasOwn(mimeTypes, path.extname(relativePath));
+}
+
 // Anthropic proxy. When ANTHROPIC_API_KEY is set the browser calls /api/ai and
 // the key never leaves the server; without it the endpoint reports 501 and the
-// planner falls back to a key the user types in.
+// planner falls back to a key the user types in. ai-guard.js decides which
+// requests it takes, and how many.
 const AI_BASE = process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com";
 const AI_MODEL = "claude-opus-4-8";
 const AI_MAX_BODY = 64 * 1024;
+const allowAi = createAiLimiter({
+  perHour: Number(process.env.AI_HOURLY_LIMIT) || 20,
+  perDay: Number(process.env.AI_DAILY_LIMIT) || 200
+});
 
 function sendJson(response, status, payload) {
   response.writeHead(status, {
@@ -57,6 +77,7 @@ async function handleAi(request, response) {
   if (request.method === "GET") return sendJson(response, 200, { configured: !!key });
   if (request.method !== "POST") return sendJson(response, 405, { error: { message: "Use POST." } });
   if (!key) return sendJson(response, 501, { error: { message: "No server API key configured." } });
+  if (!sameOrigin(request.headers)) return sendJson(response, 403, { error: { message: "AI requests are only taken from this site's own pages." } });
 
   let body;
   try {
@@ -65,16 +86,10 @@ async function handleAi(request, response) {
     return sendJson(response, 400, { error: { message: "Invalid request body." } });
   }
 
-  // Rebuild the payload rather than forwarding it — the client picks the prompt,
-  // not the model, the token budget, or any header.
-  const messages = Array.isArray(body.messages) ? body.messages.slice(0, 8) : [];
-  if (!messages.length) return sendJson(response, 400, { error: { message: "No messages to send." } });
-  const payload = {
-    model: AI_MODEL,
-    max_tokens: Math.min(Math.max(Number(body.max_tokens) || 1024, 1), 2048),
-    messages,
-  };
-  if (typeof body.system === "string" && body.system) payload.system = body.system;
+  const { payload, error } = aiPayload(body, AI_MODEL);
+  if (error) return sendJson(response, 400, { error: { message: error } });
+  const allowed = allowAi(clientAddress(request));
+  if (!allowed.ok) return sendJson(response, 429, { error: { message: allowed.error } });
 
   try {
     const upstream = await fetch(`${AI_BASE}/v1/messages`, {
@@ -254,7 +269,7 @@ const server = http.createServer(async (request, response) => {
     const clean = pathname.replace(/^\/+/, "");
     const filePath = path.join(__dirname, clean);
 
-    if (!filePath.startsWith(__dirname) || !existsSync(filePath)) {
+    if (!isPublic(clean) || !filePath.startsWith(__dirname + path.sep) || !existsSync(filePath)) {
       response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       response.end("Not found");
       return;

@@ -151,9 +151,14 @@ async function refreshCalendarSync() {
     if (!response.ok) return;
     const data = await response.json();
     calendarRevision = data.revision;
-    if (sessionStorage.getItem("work-meals:calendar-loaded") !== calendarSyncCode + "|" + data.revision) {
+    // The planner records which synced revision this device's plan matches, and whether it has
+    // changed here since. Changes it has not synced yet are the newest plan, so they are shown
+    // as they are and never replaced; the planner sends them up the next time it is open.
+    if (localStorage.getItem("work-meals:sync-dirty") === calendarSyncCode) return;
+    const synced = calendarSyncCode + "|" + data.revision;
+    if (localStorage.getItem("work-meals:sync-base") !== synced) {
       localStorage.setItem(STORE_KEY, JSON.stringify(data.plan));
-      sessionStorage.setItem("work-meals:calendar-loaded", calendarSyncCode + "|" + data.revision);
+      localStorage.setItem("work-meals:sync-base", synced);
       location.reload();
     }
   } catch (e) { /* render the offline cache */ }
