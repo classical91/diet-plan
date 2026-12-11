@@ -142,7 +142,11 @@ render();
 // reads, so it shows that copy without writing it over the local cache.
 (async () => {
   let code = "";
-  try { code = localStorage.getItem("work-meals:sync-code") || ""; } catch (e) { return; }
+  try {
+    code = localStorage.getItem("work-meals:sync-code") || "";
+    // Planner changes not synced yet are newer than the synced copy; the local one stays on screen.
+    if (localStorage.getItem("work-meals:sync-dirty") === code) return;
+  } catch (e) { return; }
   if (!code) return;
   try {
     const response = await fetch("/api/dinner-plan", { headers: { "x-sync-code": code } });

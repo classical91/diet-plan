@@ -122,3 +122,15 @@ test("reading a plan hashes the code, and separates no plan from a bad code", as
   await assert.rejects(() => sync.readPlan("short"), (error) => error.status === 401);
   await assert.rejects(() => sync.readPlan(undefined), (error) => error.status === 401);
 });
+
+test("a database that was unreachable at first is tried again on the next request", async () => {
+  let calls = 0;
+  const pool = { async query() {
+    calls++;
+    if (calls === 1) throw new Error("connect ECONNREFUSED");
+    return { rowCount: 0, rows: [] };
+  } };
+  const sync = createDinnerSync({ pool });
+  await assert.rejects(sync.readPlan(code), /ECONNREFUSED/);
+  assert.equal(await sync.readPlan(code), null);
+});

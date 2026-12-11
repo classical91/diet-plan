@@ -21,6 +21,13 @@ panel says so, and a **Forget key** button clears it. Prefer the server key on
 anything shared or public. `ANTHROPIC_BASE_URL` overrides the upstream host for
 testing.
 
+Because every request through `/api/ai` is paid for with the server's key, the
+proxy only takes the planner's own requests: a POST from a page on the same site
+(its `Origin` must match the host), carrying up to eight short text messages. It
+allows each address `AI_HOURLY_LIMIT` requests an hour (default 20) and the whole
+server `AI_DAILY_LIMIT` a day (default 200); past either, it answers 429. The
+daily cap is the hard ceiling on spend, since a script can forge an `Origin`.
+
 ### Your own food lists
 
 Every list in the planner belongs to the reader, and all three read the same way:
@@ -109,6 +116,15 @@ the row. On the first connection, an existing local plan is uploaded only when
 no remote row exists. Later devices download that row. Revision checks reject
 stale writes rather than silently overwriting a newer device, and the local copy
 continues working when offline. Treat the sync code like a password.
+
+Each browser remembers which synced revision its plan last matched
+(`work-meals:sync-base`) and whether it has changed since (`work-meals:sync-dirty`),
+so changes made offline, or in a tab closed before they synced, are never thrown
+away. When the synced copy has not moved, they are sent up on the next visit or as
+soon as the connection returns. When another device changed the plan too, the
+planner shows **Keep this device's plan** and **Use the synced plan** and changes
+nothing until one is chosen. The calendar and Checkmarks pages show the local copy
+while it has unsynced changes.
 
 Railway setup:
 
