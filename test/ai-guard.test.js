@@ -6,9 +6,9 @@ const model = "claude-test";
 const ask = { max_tokens: 1200, system: "Be brief.", messages: [{ role: "user", content: "Plan my week." }] };
 
 test("the planner's own requests are rebuilt with the server's model and a capped budget", () => {
-  const { payload, error } = aiPayload({ ...ask, model: "something-pricier", max_tokens: 99999, tools: [{}] }, model);
+  const { payload, error } = aiPayload({ ...ask, model: "something-pricier", max_tokens: 99999, output_config: { effort: "max" }, tools: [{}] }, model);
   assert.equal(error, undefined);
-  assert.deepEqual(payload, { model, max_tokens: 2048, system: "Be brief.", messages: ask.messages });
+  assert.deepEqual(payload, { model, max_tokens: 8000, output_config: { effort: "low" }, system: "Be brief.", messages: ask.messages });
 });
 
 test("anything other than a few short text messages is refused", () => {

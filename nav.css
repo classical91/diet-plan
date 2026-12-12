@@ -333,3 +333,16 @@
   .nav-search { flex: 1; margin-left: 0; margin-right: 4px; }
   .nav-search-input, .nav-search-input:focus { width: 100%; }
 }
+
+/* Medical disclaimer added to every page by nav.js. It inherits each page's own
+   text colour, so it reads on the dark pages, the light theme and the planner. */
+.site-disclaimer {
+  max-width: 820px;
+  margin: 48px auto 24px;
+  padding: 16px 16px 0;
+  border-top: 1px solid currentColor;
+  border-top-color: color-mix(in srgb, currentColor 18%, transparent);
+  font: 13px/1.6 system-ui, -apple-system, sans-serif;
+  opacity: 0.72;
+  text-align: center;
+}

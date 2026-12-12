@@ -19,7 +19,8 @@ Without it the panels ask each visitor for their own key, which is then held in
 that browser's `localStorage` and sent directly to `api.anthropic.com`; the
 panel says so, and a **Forget key** button clears it. Prefer the server key on
 anything shared or public. `ANTHROPIC_BASE_URL` overrides the upstream host for
-testing.
+testing. Both panels use `claude-opus-5-5` at low effort; the model thinks before
+it answers, so their token budgets leave room for that.
 
 Because every request through `/api/ai` is paid for with the server's key, the
 proxy only takes the planner's own requests: a POST from a page on the same site
@@ -133,6 +134,12 @@ Railway setup:
    service name) to the NutriMind service.
 3. Redeploy from the merged source, then enter one private code on desktop and
    the same code on mobile. No manual data import is required.
+
+The connection to a remote database is encrypted, but its certificate is only
+checked once you give the server the database's CA certificate in
+`DATABASE_CA_CERT` (PEM; a one-line value with `\n` for line breaks works). Set it
+where your host provides one, since without it a machine between the server and
+the database could read the plans.
 
 ## Source
 

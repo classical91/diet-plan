@@ -14,7 +14,7 @@ const DAY = 24 * HOUR;
 
 /**
  * The request to send upstream, rebuilt rather than forwarded: the client picks
- * the prompt, not the model, the token budget, or any header.
+ * the prompt, not the model, the token budget, the effort, or any header.
  *
  * @returns {{payload: object} | {error: string}}
  */
@@ -31,7 +31,10 @@ export function aiPayload(body, model) {
   }
   const payload = {
     model,
-    max_tokens: Math.min(Math.max(Number(body.max_tokens) || 1024, 1), 2048),
+    // The model thinks before it answers and that counts against max_tokens, so the
+    // ceiling leaves room for both; low effort keeps short planning answers cheap.
+    max_tokens: Math.min(Math.max(Number(body.max_tokens) || 4000, 1), 8000),
+    output_config: { effort: "low" },
     messages: messages.map(({ role, content }) => ({ role, content })),
   };
   if (body.system) payload.system = body.system;

@@ -257,6 +257,18 @@
     });
   }
 
+  // Every page carries the same note, so the herb, supplement and detox pages
+  // never read as medical advice. Added here because every page loads nav.js.
+  function mountDisclaimer() {
+    if (document.querySelector("footer.site-disclaimer")) return;
+    const footer = document.createElement("footer");
+    footer.className = "site-disclaimer";
+    footer.textContent = "NutriMind is general nutrition information, not medical advice. "
+      + "Talk to a doctor or registered dietitian before changing your diet, starting supplements or herbs, "
+      + "or trying a detox or cleanse, especially if you are pregnant, take medication or have a health condition.";
+    document.body.appendChild(footer);
+  }
+
   function mount() {
     let nav = document.querySelector("nav.top-nav");
     if (!nav) {
@@ -266,6 +278,7 @@
       document.body.insertBefore(nav, document.body.firstChild);
     }
     nav.innerHTML = NAV_HTML;
+    mountDisclaimer();
 
     const path = (window.location.pathname.replace(/\/$/, "") || "/").replace(/^\/$/, "/nutrition");
     // A page can be linked from more than one group (e.g. Deficiencies lives

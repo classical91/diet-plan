@@ -39,6 +39,18 @@ function isLocal(databaseUrl) {
   catch { return false; }
 }
 
+/**
+ * TLS settings for the database connection. With DATABASE_CA_CERT set (the
+ * database's CA certificate, PEM) the server's certificate is checked against
+ * it, so nothing between here and the database can read or change the plans.
+ * Without it the connection is still encrypted but the certificate is not
+ * checked, because managed hosts such as Railway serve self-signed ones.
+ */
+export function sslFor(databaseUrl, ca = process.env.DATABASE_CA_CERT) {
+  if (isLocal(databaseUrl)) return false;
+  return ca ? { ca: ca.replace(/\\n/g, "\n"), rejectUnauthorized: true } : { rejectUnauthorized: false };
+}
+
 export function hashSyncCode(code) {
   return createHash("sha256").update(code).digest("hex");
 }
@@ -60,7 +72,7 @@ export function createDinnerSync({ databaseUrl = process.env.DATABASE_URL, pool:
   const table = kind === "supplements" ? "supplement_plans" : "dinner_plans";
   const normalize = kind === "supplements" ? normalizeSupplementPlan : normalizePlan;
   if (!databaseUrl && !suppliedPool) return { configured: false };
-  const pool = suppliedPool || new Pool({ connectionString: databaseUrl, ssl: isLocal(databaseUrl) ? false : { rejectUnauthorized: false } });
+  const pool = suppliedPool || new Pool({ connectionString: databaseUrl, ssl: sslFor(databaseUrl) });
   let ready;
   // A failed attempt is forgotten so the next request tries again: a database that was
   // briefly unreachable must not leave sync broken until the server restarts.
