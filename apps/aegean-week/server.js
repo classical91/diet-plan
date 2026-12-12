@@ -16,13 +16,21 @@ const mimeTypes = {
   ".svg": "image/svg+xml; charset=utf-8"
 };
 
+// Only the planner's own page, styles and modules; not this server, its package file or tests.
+function isPublic(relativePath) {
+  const parts = relativePath.split("/");
+  if (parts.some((part) => !part || part.startsWith(".") || part === "test" || part === "node_modules")) return false;
+  if (["server.js", "package.json", "package-lock.json"].includes(parts[parts.length - 1])) return false;
+  return Object.hasOwn(mimeTypes, path.extname(relativePath));
+}
+
 const server = http.createServer(async (request, response) => {
   try {
     const url = new URL(request.url || "/", `http://${request.headers.host}`);
     const requestedPath = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, "");
     const filePath = path.join(__dirname, requestedPath);
 
-    if (!filePath.startsWith(__dirname) || !existsSync(filePath)) {
+    if (!isPublic(requestedPath) || !filePath.startsWith(__dirname + path.sep) || !existsSync(filePath)) {
       response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       response.end("Not found");
       return;
@@ -40,10 +48,12 @@ const server = http.createServer(async (request, response) => {
       "Content-Type": mimeTypes[ext] || "application/octet-stream",
       "Cache-Control": "no-store"
     });
-    createReadStream(filePath).pipe(response);
+    createReadStream(filePath).on("error", () => response.destroy()).pipe(response);
   } catch (error) {
+    console.error(error);
+    if (response.headersSent) return response.destroy();
     response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
-    response.end(`Server error: ${error instanceof Error ? error.message : "Unknown error"}`);
+    response.end("Server error");
   }
 });
 

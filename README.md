@@ -136,7 +136,8 @@ Railway setup:
 
 ## Source
 
-- [`index.html`](./index.html) is the root entry page and loads the planner directly.
+- `/` serves the nutrition guide ([`nutrition.html`](./nutrition.html)); [`server.js`](./server.js) maps each clean URL to its page.
+- [`index.html`](./index.html) loads the Aegean Week planner from `apps/aegean-week`.
 - [`apps/aegean-week`](./apps/aegean-week) contains the planner source, data, tests, and standalone app files.
 - `npm test` at the root runs the planner test suite from `apps/aegean-week`.
 
@@ -154,5 +155,5 @@ functional-foods) so the search stays in sync.
 
 ## Notes
 
-- Older non-diet files from the copied workspace are still present, but the root app now points to the diet planner.
+- The server only serves the site's own pages and assets; its code, tests, migrations, package files and anything under a dot-folder are 404s.
 - If you want to run the planner from its own folder instead, use [`apps/aegean-week/server.js`](./apps/aegean-week/server.js) on port `30005`.
