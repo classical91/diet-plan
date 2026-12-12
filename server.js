@@ -287,10 +287,20 @@ const server = http.createServer(async (request, response) => {
       "Content-Type": mimeTypes[ext] || "application/octet-stream",
       "Cache-Control": "no-store"
     });
-    createReadStream(filePath).pipe(response);
+    // A read that fails partway (the file removed or unreadable) ends this one
+    // response; left unhandled, the stream's error would take the server down.
+    createReadStream(filePath)
+      .on("error", (error) => {
+        console.error(`Could not read ${clean}:`, error);
+        response.destroy();
+      })
+      .pipe(response);
   } catch (error) {
+    // The details go to the log, not the browser: a database error can name hosts and users.
+    console.error(error);
+    if (response.headersSent) return response.destroy();
     response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
-    response.end(`Server error: ${error instanceof Error ? error.message : "Unknown error"}`);
+    response.end("Server error");
   }
 });
 

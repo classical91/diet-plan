@@ -33,6 +33,12 @@ export function normalizePlan(input) {
   return value;
 }
 
+// A database on this machine is reached without TLS; any other goes over it.
+function isLocal(databaseUrl) {
+  try { return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(databaseUrl).hostname); }
+  catch { return false; }
+}
+
 export function hashSyncCode(code) {
   return createHash("sha256").update(code).digest("hex");
 }
@@ -54,7 +60,7 @@ export function createDinnerSync({ databaseUrl = process.env.DATABASE_URL, pool:
   const table = kind === "supplements" ? "supplement_plans" : "dinner_plans";
   const normalize = kind === "supplements" ? normalizeSupplementPlan : normalizePlan;
   if (!databaseUrl && !suppliedPool) return { configured: false };
-  const pool = suppliedPool || new Pool({ connectionString: databaseUrl, ssl: databaseUrl.includes("localhost") ? false : { rejectUnauthorized: false } });
+  const pool = suppliedPool || new Pool({ connectionString: databaseUrl, ssl: isLocal(databaseUrl) ? false : { rejectUnauthorized: false } });
   let ready;
   // A failed attempt is forgotten so the next request tries again: a database that was
   // briefly unreachable must not leave sync broken until the server restarts.

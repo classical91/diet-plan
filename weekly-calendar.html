@@ -121,28 +121,10 @@ function planState() {
   return state;
 }
 
-function persist() {
-  const state = planState();
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
-  queueCalendarSync();
-}
-
 const root = document.getElementById("calendarRoot");
 const days = loadDays();
-let calendarRevision = 0;
+// This page only reads the plan; the Daily Meal Planner is the one that writes it.
 let calendarSyncCode = "";
-let calendarSyncTimer;
-function queueCalendarSync() {
-  if (!calendarSyncCode || !calendarRevision) return;
-  clearTimeout(calendarSyncTimer);
-  calendarSyncTimer = setTimeout(async () => {
-    const plan = planState();
-    try {
-      const response = await fetch("/api/dinner-plan", { method:"PUT", headers:{ "content-type":"application/json", "x-sync-code":calendarSyncCode }, body:JSON.stringify({ plan, revision:calendarRevision }) });
-      if (response.ok) calendarRevision = (await response.json()).revision;
-    } catch (e) { /* local cache remains authoritative while offline */ }
-  }, 700);
-}
 async function refreshCalendarSync() {
   try { calendarSyncCode = localStorage.getItem("work-meals:sync-code") || ""; } catch (e) { return; }
   if (!calendarSyncCode) return;
@@ -150,7 +132,6 @@ async function refreshCalendarSync() {
     const response = await fetch("/api/dinner-plan", { headers:{ "x-sync-code":calendarSyncCode } });
     if (!response.ok) return;
     const data = await response.json();
-    calendarRevision = data.revision;
     // The planner records which synced revision this device's plan matches, and whether it has
     // changed here since. Changes it has not synced yet are the newest plan, so they are shown
     // as they are and never replaced; the planner sends them up the next time it is open.
