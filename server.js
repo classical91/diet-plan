@@ -44,7 +44,7 @@ function isPublic(relativePath) {
 // planner falls back to a key the user types in. ai-guard.js decides which
 // requests it takes, and how many.
 const AI_BASE = process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com";
-const AI_MODEL = "claude-opus-4-8";
+const AI_MODEL = "claude-opus-5-5";
 const AI_MAX_BODY = 64 * 1024;
 const allowAi = createAiLimiter({
   perHour: Number(process.env.AI_HOURLY_LIMIT) || 20,

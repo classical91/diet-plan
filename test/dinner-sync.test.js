@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
-import { createDinnerSync, hashSyncCode, normalizePlan } from "../dinner-sync.js";
+import { createDinnerSync, hashSyncCode, normalizePlan, sslFor } from "../dinner-sync.js";
 
 const code = "desktop-mobile-private-code-123";
 const plan = { selectedDay: "tue", days: { tue: { dinner: { name: "Salmon rice" } } }, foodLists: { night: ["Salmon rice", "Salmon rice", "  "] } };
@@ -133,4 +133,12 @@ test("a database that was unreachable at first is tried again on the next reques
   const sync = createDinnerSync({ pool });
   await assert.rejects(sync.readPlan(code), /ECONNREFUSED/);
   assert.equal(await sync.readPlan(code), null);
+});
+
+test("the database certificate is checked once its CA is configured", () => {
+  const remote = "postgres://u:p@db.example.com:5432/app";
+  assert.equal(sslFor("postgres://u:p@127.0.0.1/app", "CA"), false);
+  assert.deepEqual(sslFor(remote, undefined), { rejectUnauthorized: false });
+  assert.deepEqual(sslFor(remote, "-----BEGIN CERTIFICATE-----\\nabc\\n-----END CERTIFICATE-----"),
+    { ca: "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----", rejectUnauthorized: true });
 });
